@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100a10">
+  <meta name="description" content="A little universe, made with love.">
+  <meta name="robots" content="noindex,nofollow">
+  <title>For Arpine, with love ♡</title>
+  <link rel="icon" href="./heart.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <main class="universe" id="universe" inert>
+    <header class="topbar">
+      <div class="signature"><span class="mark" aria-hidden="true">♡</span><span>A LITTLE UNIVERSE<span class="signature-sub">MADE JUST FOR YOU</span></span></div>
+      <div class="top-actions">
+        <button class="icon-button" id="music-button" title="Play music" aria-label="Play music" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg></button>
+        <button class="icon-button" id="fullscreen-button" title="Enter fullscreen" aria-label="Enter fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg></button>
+      </div>
+    </header>
+    <div id="heart-scene" class="heart-scene"></div>
+    <div class="side-note" aria-hidden="true">EVERY LITTLE PARTICLE, A LITTLE LOVE.</div>
+    <section class="dedication" aria-label="A message for Arpine">
+      <p class="eyebrow">OF ALL THE STARS, I FOUND YOU</p>
+      <h1>Arpine<span>,</span></h1>
+      <p class="love-line">I love you.</p>
+      <p class="personal-note">You are my best.</p>
+      <button class="note-button" id="letter-button">A little note for you <span aria-hidden="true">↗</span></button>
+    </section>
+    <footer class="bottom-bar">
+      <div class="palette" role="group" aria-label="Heart color">
+        <button class="swatch rose active" data-palette="rose" aria-label="Rose heart" aria-pressed="true"></button>
+        <button class="swatch gold" data-palette="gold" aria-label="Golden heart" aria-pressed="false"></button>
+        <button class="swatch violet" data-palette="violet" aria-label="Violet heart" aria-pressed="false"></button>
+        <span id="palette-name">ROSÉ</span>
+      </div>
+      <button class="magic-button" id="magic-button"><span aria-hidden="true">✧</span> A little magic</button>
+      <button class="motion-button" id="motion-button" aria-pressed="false" aria-label="Pause animation"><span class="motion-symbol" aria-hidden="true">Ⅱ</span> <span id="motion-label">PAUSE</span></button>
+    </footer>
+    <div class="scene-hint">DRAG THE HEART TO TURN IT <span>·</span> DOUBLE TAP FOR MAGIC</div>
+    <div class="music-status" aria-live="polite"><span class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="music-status">A moment, just for us</span></div>
+  </main>
+  <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+    <div class="welcome-inner">
+      <p class="eyebrow">A SMALL SURPRISE FOR SOMEONE SPECIAL</p>
+      <div class="envelope" aria-hidden="true"><svg viewBox="0 0 100 76"><rect x="7" y="17" width="86" height="53" rx="4"/><path d="m8 20 42 30 42-30M8 68l29-25M92 68 63 43"/></svg><span>♡</span></div>
+      <h2 id="welcome-title">A little universe,<br>just for <em>Arpine.</em></h2>
+      <p class="welcome-copy">Some feelings are too big for words.</p>
+      <button class="open-button" id="open-button">Open your surprise <span aria-hidden="true">♡</span></button>
+      <p class="sound-hint"><svg viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5V4ZM15 8a6 6 0 0 1 0 8M18 4a11 11 0 0 1 0 16"/></svg> BEST WITH SOUND ON</p>
+    </div>
+    <p class="welcome-bottom">A LITTLE LOVE, IN EVERY DIMENSION.</p>
+  </section>
+  <dialog id="letter" class="letter">
+    <button class="letter-close" id="close-letter" aria-label="Close letter">×</button>
+    <span class="letter-heart" aria-hidden="true">♡</span>
+    <p class="eyebrow">ONLY A FEW WORDS. ALL OF MY HEART.</p>
+    <h2>My dear Arpine,</h2>
+    <p class="letter-message">I love you.<br>You are my best.</p>
+    <p class="letter-signoff">With all my love, always.</p>
+    <span class="letter-flourish" aria-hidden="true">∞</span>
+  </dialog>
+  <div class="toast" id="toast" role="status"></div>
+  <audio id="soundtrack" src="./music.m4a" preload="auto" loop></audio>
+  <script src="./bundle.js" defer></script>
+</body>
+</html>
