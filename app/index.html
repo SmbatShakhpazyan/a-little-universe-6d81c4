@@ -4,11 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#100a10">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="A little universe, made with love.">
   <meta name="robots" content="noindex,nofollow">
   <title>For Arpine, with love ♡</title>
   <link rel="icon" href="./heart.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.bc08639ad385.css">
+  <link rel="stylesheet" href="./styles.e9984f6dc594.css">
 </head>
 <body>
   <div class="ambient" aria-hidden="true"></div>
@@ -60,7 +61,7 @@
       <button id="zoom-out" aria-label="Հեռացնել" title="Հեռացնել">−</button>
       <button id="graph-overview" aria-label="Ամբողջ սրտի տեսքը" title="Ամբողջ սրտի տեսքը"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
     </div>
-    <div class="music-status" aria-live="polite"><span class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="music-status">Մի պահ՝ միայն մեզ համար</span></div>
+    <button class="music-status" id="open-music-queue" aria-haspopup="dialog" aria-controls="music-queue-dialog"><span class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="music-status">Մեր երգացանկը</span><span aria-hidden="true">↗</span></button>
   </main>
   <section class="welcome" id="welcome" aria-labelledby="welcome-title">
     <div class="welcome-inner">
@@ -81,7 +82,27 @@
     <p id="no-note-results" class="no-results" hidden>Այս բառով գրառում չգտնվեց։</p>
   </dialog>
   <div class="toast" id="toast" role="status"></div>
-  <audio id="soundtrack" src="./music.m4a" preload="auto" loop></audio>
-  <script src="./bundle.2c76a24b14e9.js" defer></script>
+  <aside id="music-dock" class="music-dock" aria-label="Պաշտոնական YouTube նվագարկիչ" hidden>
+    <div class="music-dock-header">
+      <div class="music-dock-title"><span id="dock-track-title">Մեր երգացանկը</span><small id="dock-track-artist">ՊԱՇՏՈՆԱԿԱՆ YOUTUBE</small></div>
+      <button class="music-dock-control" id="dock-open-queue" aria-label="Բացել երգացանկը" title="Երգացանկ">☷</button>
+      <button class="music-dock-control" id="dock-toggle" aria-label="Նվագարկել" title="Նվագարկել">▷</button>
+      <button class="music-dock-control" id="dock-next" aria-label="Հաջորդ երգը" title="Հաջորդ երգը">›</button>
+      <button class="music-dock-control" id="dock-close" aria-label="Դադարեցնել և փակել նվագարկիչը" title="Դադարեցնել և փակել">×</button>
+    </div>
+    <div class="youtube-frame-wrap"><div id="youtube-player"></div></div>
+  </aside>
+  <dialog id="music-queue-dialog" class="music-queue-dialog" aria-labelledby="music-queue-title">
+    <div class="index-header"><div><p class="eyebrow">ՄԵՐ ՓՈՔՐԻԿ ԵՐԳԱՑԱՆԿԸ</p><h2 id="music-queue-title">Երգեր՝ քեզ համար</h2></div><button class="dialog-close" id="close-music-queue" aria-label="Փակել երգացանկը">×</button></div>
+    <div class="music-now"><span class="music-now-heart" aria-hidden="true">♡</span><h3 id="music-now-title">Մեր երգացանկը</h3><p id="music-now-artist"></p></div>
+    <div class="music-timeline"><input id="music-seek" type="range" min="0" max="1000" value="0" aria-label="Երգի ընթացքը"><div><span id="music-elapsed">0:00</span><span id="music-duration">—:—</span></div></div>
+    <div class="music-transport"><button id="music-previous" aria-label="Նախորդ երգը">‹</button><button id="music-toggle" class="music-main-toggle" aria-label="Նվագարկել">▷</button><button id="music-next" aria-label="Հաջորդ երգը">›</button></div>
+    <p class="music-queue-note">Պաշտոնական YouTube նվագարկում․ յուրաքանչյուր երգից հետո՝ հաջորդը։<br>Նվագարկիչը փակելիս երաժշտությունն էլ է դադարում։</p>
+    <div id="music-track-list" class="music-track-list"></div>
+    <div class="music-volume"><label for="music-volume">Ձայնը</label><input id="music-volume" type="range" min="0" max="100" value="65"></div>
+    <p id="music-notice" class="music-notice" role="status" hidden></p>
+    <a id="music-watch-link" class="music-watch-link" href="https://www.youtube.com/watch?v=gT21qWzWL-w" target="_blank" rel="noopener">Բացել պաշտոնական երգը YouTube-ում ↗</a>
+  </dialog>
+  <script src="./bundle.a2e0c4343988.js" defer></script>
 </body>
 </html>

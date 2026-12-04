@@ -7,7 +7,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 12);
 const result = await build({entryPoints:[path.join(root,'app/main.js')],bundle:true,minify:true,target:'es2020',write:false,legalComments:'eof'});
 const js = result.outputFiles[0].contents;
-const css = await readFile(path.join(root,'app/styles.css'));
+const css = Buffer.concat([await readFile(path.join(root,'app/styles.css')), Buffer.from('\n'), await readFile(path.join(root,'app/music-layout.css'))]);
 const jsName = `bundle.${hash(js)}.js`;
 const cssName = `styles.${hash(css)}.css`;
 await writeFile(path.join(root,'app',jsName),js);

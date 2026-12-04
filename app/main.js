@@ -1,10 +1,11 @@
 import { createHeartScene } from './scene.js';
 import { heartNotes } from './notes.js';
+import { createYouTubeQueue } from './youtube-queue.js';
+import { musicTracks } from './tracks.js';
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const audio = $('soundtrack');
-audio.volume = 0.65;
+let musicQueue;
 let engine;
 let enginePromise;
 let mode = 'outside';
@@ -22,17 +23,51 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500);
 }
-function syncMusic() {
-  const playing = !audio.paused && !audio.ended;
+function syncMusic(state) {
+  const playing = state.playing;
   document.body.classList.toggle('playing', playing);
   $('music-button').setAttribute('aria-pressed', String(playing));
   $('music-button').setAttribute('aria-label', playing ? 'Դադարեցնել երաժշտությունը' : 'Միացնել երաժշտությունը');
-  $('music-status').textContent = playing ? 'Մեր փոքրիկ երգը՝ նորից ու նորից' : 'Մի պահ՝ միայն մեզ համար';
+  $('music-status').textContent = state.track ? `${playing ? '♫ ' : ''}${state.track.title} · ${state.index + 1}/${state.total}` : 'Մեր երգացանկը';
+  $('music-now-title').textContent = state.track?.title || 'Երգեր՝ քեզ համար';
+  $('music-now-artist').textContent = state.track?.artist || `${state.availableCount} / ${state.total} երգ`;
+  $('dock-track-title').textContent = state.track?.title || 'Մեր երգացանկը';
+  $('dock-track-artist').textContent = state.track?.artist || 'ՊԱՇՏՈՆԱԿԱՆ YOUTUBE';
+  $('dock-toggle').textContent = playing ? 'Ⅱ' : '▷';
+  $('dock-toggle').setAttribute('aria-label', playing ? 'Դադարեցնել երաժշտությունը' : 'Նվագարկել');
+  $('dock-next').disabled = !state.hasNext;
+  $('music-watch-link').href = state.track?.reference || musicTracks[0].reference;
+  $('music-toggle').textContent = playing ? 'Ⅱ' : '▷';
+  $('music-toggle').setAttribute('aria-label', playing ? 'Դադարեցնել' : 'Նվագարկել');
+  $('music-previous').disabled = !state.hasPrevious;
+  $('music-next').disabled = !state.hasNext;
+  $('music-elapsed').textContent = formatTime(state.elapsed);
+  $('music-duration').textContent = state.duration ? formatTime(state.duration) : '—:—';
+  $('music-seek').disabled = !state.duration || !state.track;
+  if (document.activeElement !== $('music-seek')) $('music-seek').value = state.duration ? String(state.elapsed / state.duration * 1000) : '0';
+  $('music-volume').value = String(Math.round(state.volume * 100));
+  [...$('music-track-list').querySelectorAll('.music-track')].forEach((button, i) => {
+    button.classList.toggle('current', i === state.index);
+    button.setAttribute('aria-current', i === state.index ? 'true' : 'false');
+  });
+  if (state.status === 'playing') { $('music-notice').hidden = true; }
 }
 async function playMusic() {
-  try { await audio.play(); } catch { toast('Երաժշտության նշանին սեղմիր՝ մեր երգը միացնելու համար։'); }
-  syncMusic();
+  await musicQueue?.play();
 }
+function revealMusicDock() {
+  $('music-dock').hidden = false;
+  document.body.classList.add('music-visible');
+}
+function openMusicQueue() {
+  musicQueue.pause();
+  $('music-queue-dialog').showModal();
+}
+function toggleMusic() {
+  if ($('music-queue-dialog').open) $('music-queue-dialog').close();
+  return musicQueue.toggle();
+}
+function formatTime(seconds) { seconds = Math.max(0, Math.floor(Number(seconds) || 0)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; }
 function syncMotion() {
   const label = paused ? 'Շարունակել շարժումը' : 'Դադարեցնել շարժումը';
   for (const id of ['motion-button', 'inside-motion-button']) {
@@ -177,10 +212,7 @@ $('graph-previous').addEventListener('click', () => focusNote(selectedIndex === 
 $('graph-next').addEventListener('click', () => focusNote(selectedIndex === null ? 0 : selectedIndex + 1));
 $('motion-button').addEventListener('click', toggleMotion);
 $('inside-motion-button').addEventListener('click', toggleMotion);
-$('music-button').addEventListener('click', () => audio.paused ? playMusic() : audio.pause());
-audio.addEventListener('play', syncMusic);
-audio.addEventListener('pause', syncMusic);
-audio.addEventListener('error', () => toast('Երգը չի բեռնվել․ փորձիր կրկին բացել էջը։'));
+$('music-button').addEventListener('click', toggleMusic);
 $('magic-button').addEventListener('click', async () => {
   if (paused) { paused = false; syncMotion(); }
   const heart = await initializeHeart(); heart.setPaused(paused); heart.burst();
@@ -190,6 +222,7 @@ for (const button of document.querySelectorAll('[data-palette]')) button.addEven
   for (const swatch of document.querySelectorAll('[data-palette]')) { const active = swatch === button; swatch.classList.toggle('active', active); swatch.setAttribute('aria-pressed', String(active)); }
 });
 const indexDialog = $('note-index-dialog');
+let resumeAfterNotes = false;
 heartNotes.forEach((note, i) => {
   const button = document.createElement('button');
   button.className = 'index-note';
@@ -200,7 +233,8 @@ heartNotes.forEach((note, i) => {
   button.addEventListener('click', () => { indexDialog.close(); focusNote(i); });
   $('note-index-list').appendChild(button);
 });
-$('open-note-index').addEventListener('click', () => { indexDialog.showModal(); $('note-search').focus(); });
+$('open-note-index').addEventListener('click', () => { resumeAfterNotes = musicQueue.getState().playing; musicQueue.pause(); indexDialog.showModal(); $('note-search').focus(); });
+$('note-index-dialog').addEventListener('close', () => { if (resumeAfterNotes) { resumeAfterNotes = false; musicQueue.play(); } });
 $('close-note-index').addEventListener('click', () => indexDialog.close());
 indexDialog.addEventListener('click', event => { const r=indexDialog.getBoundingClientRect(); if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) indexDialog.close(); });
 $('note-search').addEventListener('input', event => {
@@ -214,8 +248,39 @@ $('note-search').addEventListener('input', event => {
   });
   $('no-note-results').hidden = found > 0;
 });
+const musicDialog = $('music-queue-dialog');
+musicTracks.forEach((track, index) => {
+  const row = document.createElement('div'); row.className = 'music-track-row';
+  const button = document.createElement('button'); button.className = 'music-track';
+  button.setAttribute('aria-label', `Նվագարկել՝ ${track.title} — ${track.artist || 'Մեր երգացանկից'}`);
+  const number = document.createElement('span'); number.className = 'music-track-number'; number.textContent = String(index + 1).padStart(2, '0');
+  const copy = document.createElement('span'); copy.className = 'music-track-copy';
+  const title = document.createElement('strong'); title.textContent = track.title;
+  const artist = document.createElement('small'); artist.textContent = track.artist || 'Մեր երգացանկից'; copy.append(title, artist);
+  const availability = document.createElement('span'); availability.className = 'music-track-state'; availability.textContent = '▶'; availability.setAttribute('aria-hidden', 'true');
+  button.append(number, copy, availability); button.addEventListener('click', async () => { musicDialog.close(); revealMusicDock(); await musicQueue.select(index); musicQueue.play(); });
+  const source = document.createElement('a'); source.className = 'music-track-source'; source.href = track.reference; source.target = '_blank'; source.rel = 'noopener noreferrer'; source.textContent = '↗';
+  source.title = 'Բացել YouTube-ում՝ նոր ներդիրում'; source.setAttribute('aria-label', `Բացել «${track.title}» երգի պաշտոնական YouTube էջը՝ նոր ներդիրում`);
+  source.addEventListener('click', () => musicQueue?.pause());
+  row.append(button, source); $('music-track-list').appendChild(row);
+});
+$('open-music-queue').addEventListener('click', openMusicQueue);
+$('dock-open-queue').addEventListener('click', openMusicQueue);
+$('dock-toggle').addEventListener('click', toggleMusic);
+$('dock-next').addEventListener('click', () => musicQueue.next());
+$('dock-close').addEventListener('click', () => { musicQueue.pause(); $('music-dock').hidden = true; document.body.classList.remove('music-visible'); });
+$('close-music-queue').addEventListener('click', () => musicDialog.close());
+$('music-toggle').addEventListener('click', toggleMusic);
+$('music-previous').addEventListener('click', () => musicQueue.previous());
+$('music-next').addEventListener('click', () => musicQueue.next());
+$('music-seek').addEventListener('input', event => musicQueue.seek(Number(event.target.value) / 1000 * musicQueue.getState().duration));
+$('music-volume').addEventListener('input', event => musicQueue.setVolume(Number(event.target.value) / 100));
+musicDialog.addEventListener('click', event => { const r = musicDialog.getBoundingClientRect(); if (event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) musicDialog.close(); });
+musicQueue = createYouTubeQueue({host: $('youtube-player'), tracks: musicTracks, onReveal: revealMusicDock, onChange: syncMusic, onNotice: message => {
+  $('music-notice').textContent = message; $('music-notice').hidden = false; if (opened) toast(message);
+}});
 document.addEventListener('keydown', event => {
-  if (mode !== 'inside' || indexDialog.open || event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input,textarea')) return;
+  if (mode !== 'inside' || indexDialog.open || musicDialog.open || event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input,textarea')) return;
   if (event.key === 'Escape') { event.preventDefault(); selectedIndex === null ? leaveHeart() : overview(); }
   if (event.key === 'ArrowLeft') { event.preventDefault(); focusNote(selectedIndex === null ? 0 : selectedIndex - 1); }
   if (event.key === 'ArrowRight') { event.preventDefault(); focusNote(selectedIndex === null ? 0 : selectedIndex + 1); }
@@ -230,7 +295,7 @@ $('fullscreen-button').addEventListener('click', async () => {
     else toast('Ամբողջական տեսքի համար բացիր էջը բրաուզերում։');
   } catch { toast('Ամբողջական տեսքի համար բացիր էջը բրաուզերում։'); }
 });
-window.addEventListener('pagehide', () => audio.pause());
+window.addEventListener('pagehide', () => musicQueue.pause());
 syncMotion(); syncMode(); syncSelection(null);
 initializeHeart();
 
