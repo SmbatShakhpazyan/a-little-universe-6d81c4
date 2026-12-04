@@ -71,6 +71,14 @@ export function createHeartScene(container, options = {}) {
   let rotationX = targetRotationX, rotationY = targetRotationY;
   let dragging = false, previousX = 0, previousY = 0;
   let lastInteraction = -100;
+  let exteriorDistance = 6.7, outsideDistance = 6.7, outsideHeight = 1;
+  let interiorBlend = 0, interiorTarget = false, interiorTransition = null;
+  let feelingIndex = 0, feelingResponse = 0;
+  let clickStartX = 0, clickStartY = 0, clickDistance = 0, clickStarted = 0, clickTimer;
+  const chamber = new THREE.Group();
+  chamber.visible = false;
+  scene.add(chamber);
+
 
   const pointCount = (window.innerWidth < 600 ? 15500 : 22500);
   const positions = new Float32Array(pointCount * 3);
@@ -101,7 +109,7 @@ export function createHeartScene(container, options = {}) {
   particlesGeometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
   particlesGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
   const particleUniforms = {
-    uTime: { value: 0 }, uBurst: { value: 0 }, uPulse: { value: 1 },
+    uTime: { value: 0 }, uBurst: { value: 0 }, uPulse: { value: 1 }, uOpacity: { value: 1 },
     uPixelRatio: { value: renderer.getPixelRatio() },
     uColorA: { value: new THREE.Color(PALETTES.rose[0]) },
     uColorB: { value: new THREE.Color(PALETTES.rose[1]) },
@@ -138,6 +146,7 @@ export function createHeartScene(container, options = {}) {
     fragmentShader: `
       uniform vec3 uColorA;
       uniform vec3 uColorB;
+      uniform float uOpacity;
       varying float vSeed;
       varying float vDepth;
       varying float vShimmer;
@@ -148,7 +157,7 @@ export function createHeartScene(container, options = {}) {
         float core = pow(max(0.0, 1.0 - d), 3.0);
         vec3 color = mix(uColorA, uColorB, pow(vSeed, 2.0));
         float opacity = (soft * 0.68 + core * 0.66) * vShimmer * vDepth;
-        gl_FragColor = vec4(color, opacity);
+        gl_FragColor = vec4(color, opacity * uOpacity);
         #include <colorspace_fragment>
       }
     `,
@@ -172,20 +181,17 @@ export function createHeartScene(container, options = {}) {
   }
 
   // All love notes share a single instanced draw call and a locally drawn texture.
-  const noteCount = 148;
+  const noteCount = 60;
   const textGeometry = new THREE.InstancedBufferGeometry();
   textGeometry.setIndex([0, 1, 2, 0, 2, 3]);
   textGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-0.5,-0.5,0, 0.5,-0.5,0, 0.5,0.5,0, -0.5,0.5,0], 3));
   textGeometry.setAttribute('uv', new THREE.Float32BufferAttribute([0,0, 1,0, 1,1, 0,1], 2));
   const centers = new Float32Array(noteCount * 3), noteSeeds = new Float32Array(noteCount), noteSizes = new Float32Array(noteCount);
   for (let i = 0; i < noteCount; i++) {
-    const ring = Math.floor(i / 37), j = i % 37;
-    const t = (j + ring * 0.23) / 37 * Math.PI * 2;
-    const scale = [1.035, 0.93, 0.81, 0.66][ring];
-    const point = outlinePoint(t, scale, [0.08, 0.48, -0.42, 0.61][ring]);
-    centers.set(point, i * 3);
+    const ring = Math.floor(i / 20), j = i % 20;
+    centers.set([j / 20 * Math.PI * 2 + ring * 0.13, ring, 0], i * 3);
     noteSeeds[i] = random();
-    noteSizes[i] = (ring === 0 ? 0.22 : 0.18) * (0.8 + random() * 0.4);
+    noteSizes[i] = (0.28 + random() * 0.045);
   }
   textGeometry.setAttribute('aCenter', new THREE.InstancedBufferAttribute(centers, 3));
   textGeometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(noteSeeds, 1));
@@ -193,7 +199,7 @@ export function createHeartScene(container, options = {}) {
   textGeometry.instanceCount = noteCount;
   const textUniforms = {
     uMap: { value: null }, uColor: { value: new THREE.Color(PALETTES.rose[1]) },
-    uTime: { value: 0 }, uBurst: { value: 0 }, uPulse: { value: 1 }, uAspect: { value: 4.7 },
+    uTime: { value: 0 }, uBurst: { value: 0 }, uPulse: { value: 1 }, uAspect: { value: 4.7 }, uOpacity: { value: 1 },
   };
   const textMaterial = new THREE.ShaderMaterial({
     uniforms: textUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -205,17 +211,26 @@ export function createHeartScene(container, options = {}) {
       uniform float uBurst;
       uniform float uPulse;
       uniform float uAspect;
+      uniform float uOpacity;
       varying vec2 vUv;
       varying float vOpacity;
       void main() {
-        vec3 center = aCenter * uPulse;
-        center += normalize(aCenter + vec3(0.001)) * uBurst * (1.5 + aSeed * 2.5);
+        float ring = aCenter.y;
+        float t = aCenter.x + uTime * (0.075 + ring * 0.019) * (ring < 1.5 ? 1.0 : -1.0);
+        float sinT = sin(t);
+        float contourY = (13.0 * cos(t) - 5.0 * cos(2.0*t) - 2.0 * cos(3.0*t) - cos(4.0*t)) / 16.0;
+        float orbitScale = 1.10 + ring * 0.11;
+        vec3 center = vec3(1.5 * sinT * sinT * sinT * orbitScale,
+          (1.5 * contourY - 0.04) * orbitScale,
+          sin(t * 2.0 + ring * 2.1) * (0.34 + ring * 0.12));
+        center *= uPulse;
+        center += normalize(center + vec3(0.001)) * uBurst * (1.5 + aSeed * 2.5);
         center.y += sin(uTime * 0.5 + aSeed * 50.0) * 0.018;
         vec4 mv = modelViewMatrix * vec4(center, 1.0);
         mv.xy += position.xy * vec2(aSize * uAspect, aSize) * 0.416;
         gl_Position = projectionMatrix * mv;
         vUv = uv;
-        vOpacity = (0.42 + 0.34 * aSeed) * (1.0 - min(uBurst, 1.0) * 0.5);
+        vOpacity = (0.62 + 0.26 * aSeed) * (1.0 - min(uBurst, 1.0) * 0.5) * uOpacity;
       }
     `,
     fragmentShader: `
@@ -296,6 +311,126 @@ export function createHeartScene(container, options = {}) {
   });
   scene.add(new THREE.Points(starGeometry, starMaterial));
 
+  // An actual room of light surrounds the camera once it passes through the heart.
+  // This stays in world space while the exterior heart keeps its own rotation.
+  const chamberCount = 4400;
+  const chamberPositions = new Float32Array(chamberCount * 3);
+  const chamberSeeds = new Float32Array(chamberCount);
+  for (let i = 0; i < chamberCount; i++) {
+    const azimuth = random() * Math.PI * 2;
+    const up = random() * 2 - 1;
+    const r = 3.0 + Math.pow(random(), 0.55) * 10;
+    const horizontal = Math.sqrt(1 - up * up);
+    chamberPositions.set([Math.cos(azimuth) * horizontal * r, up * r * 0.7, Math.sin(azimuth) * horizontal * r - 1], i * 3);
+    chamberSeeds[i] = random();
+  }
+  const chamberGeometry = new THREE.BufferGeometry();
+  chamberGeometry.setAttribute('position', new THREE.BufferAttribute(chamberPositions, 3));
+  chamberGeometry.setAttribute('aSeed', new THREE.BufferAttribute(chamberSeeds, 1));
+  const chamberUniforms = {
+    uTime: { value: 0 }, uOpacity: { value: 0 }, uFeeling: { value: 0 },
+    uColor: { value: new THREE.Color('#ffc3d2') }, uGold: { value: new THREE.Color('#ffe4ac') },
+    uPixelRatio: { value: renderer.getPixelRatio() },
+  };
+  const chamberMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: chamberUniforms,
+    vertexShader: `
+      attribute float aSeed;
+      uniform float uTime;
+      uniform float uFeeling;
+      uniform float uPixelRatio;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        vec3 p = position;
+        p.x += sin(uTime * 0.13 + aSeed * 50.0) * 0.12;
+        p.y += sin(uTime * 0.19 + aSeed * 31.0) * 0.18;
+        p += normalize(p) * uFeeling * sin(aSeed * 24.0) * 0.14;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((0.8 + aSeed * 2.0) * uPixelRatio * (5.5 / max(2.0, -mv.z)), 0.8, 4.5 * uPixelRatio);
+        vAlpha = (0.27 + aSeed * 0.62) * (0.6 + 0.4 * sin(uTime * 0.7 + aSeed * 70.0));
+        if (mv.z > -0.4) vAlpha = 0.0;
+        vSeed = aSeed;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uGold;
+      uniform float uOpacity;
+      varying float vAlpha;
+      varying float vSeed;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        if (d > 1.0) discard;
+        vec3 color = mix(uColor, uGold, pow(vSeed, 2.0));
+        gl_FragColor = vec4(color, pow(1.0-d, 1.8) * vAlpha * uOpacity);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  chamber.add(new THREE.Points(chamberGeometry, chamberMaterial));
+  const chamberLines = [];
+  for (let ring = 0; ring < 8; ring++) {
+    const path = [];
+    for (let j = 0; j <= 220; j++) {
+      const t = j / 220 * Math.PI * 2;
+      path.push(new THREE.Vector3(Math.cos(t) * (3.7 + ring * 0.22), Math.sin(t) * (2.3 + ring * 0.16), -3.8 + Math.sin(t * 2 + ring * 0.25) * 1.1 - ring * 0.1));
+    }
+    const material = new THREE.LineBasicMaterial({ color: ring % 3 ? '#e78ba9' : '#f8d5a0', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(path), material);
+    chamber.add(line); chamberLines.push(line);
+  }
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = glowCanvas.height = 128;
+  const glowCtx = glowCanvas.getContext('2d');
+  const gradient = glowCtx.createRadialGradient(64,64,0,64,64,64);
+  gradient.addColorStop(0,'rgba(255,255,255,.30)'); gradient.addColorStop(0.28,'rgba(255,255,255,.13)'); gradient.addColorStop(1,'rgba(255,255,255,0)');
+  glowCtx.fillStyle = gradient; glowCtx.fillRect(0,0,128,128);
+  const glowTexture = new THREE.CanvasTexture(glowCanvas);
+  const chamberGlows = [];
+  [[-4.0,1.3,-5.7,9,'#d94d78'],[4,-1.6,-6,9,'#e6ab64'],[0,3.5,-8,11,'#e679a4']].forEach(([x,y,z,size,color]) => {
+    const material = new THREE.SpriteMaterial({ map: glowTexture, color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glow = new THREE.Sprite(material); glow.position.set(x,y,z); glow.scale.set(size,size,1);
+    chamber.add(glow); chamberGlows.push(glow);
+  });
+  const interiorWords = [];
+  const wordTextures = [];
+  const wordSpecs = [
+    ['Arpine', -3.8, 1.6, -4.8, 0.42], ['սեր', 4.1, 1.7, -5.2, 0.38],
+    ['քեզ հետ', -4.5,-1.5,-5.9,0.34], ['միշտ',4.0,-1.5,-5.1,0.38],
+    ['I love you',-5.6,0.15,-7.0,0.34], ['Արփինե',5.6,0.25,-7.0,0.40],
+    ['Arpine',-1.6,3.75,-7.8,0.32], ['I love you',2.6,4.1,-8.8,0.30],
+    ['միասին',-2.6,-3.5,-7.6,0.30], ['հավերժ',2.3,-3.5,-7.6,0.32],
+  ];
+  wordSpecs.forEach(([word,x,y,z,size], index) => {
+    const c = document.createElement('canvas'); c.width = 768; c.height = 160;
+    const ctx = c.getContext('2d'); ctx.font = "italic 64px Georgia, 'Noto Serif Armenian', serif";
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(255,200,220,.65)'; ctx.shadowBlur = 12;
+    ctx.fillText(word,384,80,730);
+    const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
+    wordTextures.push(texture);
+    const material = new THREE.SpriteMaterial({ map: texture, color: index % 3 === 0 ? '#ffe3bd' : '#ffcedc', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sprite = new THREE.Sprite(material); sprite.position.set(x,y,z); sprite.scale.set(size * 4.8,size,1);
+    sprite.userData.home = new THREE.Vector3(x,y,z); sprite.userData.phase = index * 1.9;
+    chamber.add(sprite); interiorWords.push(sprite);
+  });
+  function setInterior(inside) {
+    interiorTarget = Boolean(inside);
+    if (interiorTransition) interiorTransition.resolve();
+    clearTimeout(clickTimer);
+    return new Promise(resolve => {
+      if (Math.abs(interiorBlend - Number(interiorTarget)) < 0.001) { resolve(); return; }
+      interiorTransition = { from: interiorBlend, to: Number(interiorTarget), start: performance.now(), duration: reducedMotion ? 420 : (interiorTarget ? 2400 : 1800), resolve };
+    });
+  }
+  function setFeeling(index) {
+    feelingIndex = Number(index) || 0;
+    feelingResponse = 1;
+  }
+
   function setPalette(name) {
     paletteName = PALETTES[name] ? name : 'rose';
     const colors = PALETTES[paletteName];
@@ -304,13 +439,23 @@ export function createHeartScene(container, options = {}) {
     textUniforms.uColor.value.set(colors[1]);
     starMaterial.uniforms.uColor.value.set(colors[1]);
     contours.forEach(line => line.material.color.set(colors[2]));
+    chamberUniforms.uColor.value.set(colors[2]);
+    chamberLines.forEach((line, i) => line.material.color.set(i % 3 ? colors[2] : '#f8d5a0'));
+    chamberGlows.forEach((glow, i) => glow.material.color.set(i === 1 ? '#e6ab64' : colors[0]));
   }
   setPalette(options.palette || 'rose');
   function resize() {
     const width = Math.max(1, container.clientWidth), height = Math.max(1, container.clientHeight);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.position.z = Math.max(6.7, 5.8 / camera.aspect);
+    if (interiorTarget || interiorBlend > 0 || interiorTransition) {
+      // Keep the shell's pixel size continuous when its canvas expands to fullscreen.
+      exteriorDistance = outsideDistance * height / Math.max(1, outsideHeight);
+    } else {
+      exteriorDistance = Math.max(6.7, 5.8 / camera.aspect);
+      outsideDistance = exteriorDistance; outsideHeight = height;
+    }
+    if (!interiorTransition && interiorBlend === 0) camera.position.z = exteriorDistance;
     camera.updateProjectionMatrix();
   }
   const resizeObserver = new ResizeObserver(resize);
@@ -319,27 +464,75 @@ export function createHeartScene(container, options = {}) {
   function pointerDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
     dragging = true; previousX = event.clientX; previousY = event.clientY;
+    clickStartX = event.clientX; clickStartY = event.clientY; clickDistance = 0; clickStarted = performance.now();
     canvas.setPointerCapture?.(event.pointerId); canvas.style.cursor = 'grabbing';
     lastInteraction = elapsed;
   }
   function pointerMove(event) {
     if (!dragging) return;
-    targetRotationY += (event.clientX - previousX) * 0.006;
-    targetRotationX = THREE.MathUtils.clamp(targetRotationX + (event.clientY - previousY) * 0.004, -0.9, 0.9);
+    clickDistance = Math.max(clickDistance, Math.hypot(event.clientX - clickStartX, event.clientY - clickStartY));
+    if (interiorBlend < 0.05) targetRotationY += (event.clientX - previousX) * 0.006;
+    if (interiorBlend < 0.05) targetRotationX = THREE.MathUtils.clamp(targetRotationX + (event.clientY - previousY) * 0.004, -0.9, 0.9);
     previousX = event.clientX; previousY = event.clientY; lastInteraction = elapsed;
   }
-  function pointerUp() { dragging = false; canvas.style.cursor = 'grab'; }
+  function pointerUp(event) {
+    const wasDragging = dragging;
+    dragging = false; canvas.style.cursor = interiorTarget ? 'default' : 'grab';
+    if (!wasDragging || !event || event.type === 'pointercancel' || clickDistance > 6 || performance.now() - clickStarted > 700 || interiorTarget || interiorTransition) return;
+    const bounds = canvas.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / bounds.width * 2 - 1;
+    const y = (event.clientY - bounds.top) / bounds.height * 2 - 1;
+    if (x*x / 0.34 + y*y / 0.55 > 1 || !options.onEnterRequest) return;
+    clearTimeout(clickTimer);
+    if (event.detail > 1) return;
+    clickTimer = setTimeout(() => { if (!interiorTarget) options.onEnterRequest(); }, 240);
+  }
   function burst() { burstStarted = elapsed; }
   canvas.addEventListener('pointerdown', pointerDown);
   canvas.addEventListener('pointermove', pointerMove);
   canvas.addEventListener('pointerup', pointerUp);
   canvas.addEventListener('pointercancel', pointerUp);
-  canvas.addEventListener('dblclick', burst);
+  function doubleClick() { clearTimeout(clickTimer); if (!interiorTarget) burst(); }
+  canvas.addEventListener('dblclick', doubleClick);
   function render(now) {
     if (disposed) return;
     const delta = Math.min((now - lastFrame) / 1000, 0.06);
     lastFrame = now;
     if (!paused) elapsed += delta;
+    if (interiorTransition) {
+      const t = THREE.MathUtils.clamp((now - interiorTransition.start) / interiorTransition.duration, 0, 1);
+      const eased = t * t * (3 - 2 * t);
+      interiorBlend = THREE.MathUtils.lerp(interiorTransition.from, interiorTransition.to, eased);
+      if (t === 1) { const done = interiorTransition.resolve; interiorTransition = null; done(); }
+    }
+    const cameraBlend = reducedMotion ? (interiorBlend > 0.5 ? 1 : 0) : interiorBlend;
+    feelingResponse = Math.max(0, feelingResponse - delta * 0.32);
+    camera.position.z = THREE.MathUtils.lerp(exteriorDistance, 0.18, cameraBlend);
+    camera.position.x = interiorBlend * (Math.sin(elapsed * 0.12 + feelingIndex * 0.9) * (reducedMotion ? 0 : 0.055));
+    camera.position.y = interiorBlend * (Math.cos(elapsed * 0.15 + feelingIndex * 0.5) * (reducedMotion ? 0 : 0.035));
+    camera.fov = THREE.MathUtils.lerp(36, 64, interiorBlend);
+    camera.updateProjectionMatrix();
+    const exteriorOpacity = 1 - THREE.MathUtils.smoothstep(interiorBlend, 0.25, 0.88);
+    const interiorOpacity = THREE.MathUtils.smoothstep(interiorBlend, 0.32, 0.95);
+    heart.visible = exteriorOpacity > 0.001;
+    particleUniforms.uOpacity.value = exteriorOpacity;
+    textUniforms.uOpacity.value = exteriorOpacity;
+    chamber.visible = interiorOpacity > 0.001;
+    chamberUniforms.uTime.value = elapsed;
+    chamberUniforms.uOpacity.value = interiorOpacity;
+    chamberUniforms.uFeeling.value = feelingResponse;
+    chamber.rotation.z = reducedMotion ? 0 : Math.sin(elapsed * 0.05) * 0.012;
+    chamberLines.forEach((line, i) => {
+      line.material.opacity = interiorOpacity * (0.07 + 0.045 * Math.sin(elapsed * 0.18 + i * 0.3));
+      line.rotation.z = (reducedMotion ? 0 : elapsed * 0.003 * (i % 2 ? 1 : -1));
+    });
+    chamberGlows.forEach((glow, i) => { glow.material.opacity = interiorOpacity * (0.42 + Math.sin(elapsed * 0.2 + i) * 0.08); });
+    interiorWords.forEach((sprite, i) => {
+      const home = sprite.userData.home;
+      sprite.position.y = home.y + (reducedMotion ? 0 : Math.sin(elapsed * 0.2 + sprite.userData.phase) * 0.08);
+      sprite.position.x = home.x * Math.min(1.12, camera.aspect / 1.6) + (reducedMotion ? 0 : Math.cos(elapsed * 0.14 + sprite.userData.phase) * 0.06);
+      sprite.material.opacity = interiorOpacity * (camera.aspect < 0.9 && i < 6 ? 0.15 : 1) * (0.36 + 0.15 * Math.sin(elapsed * 0.17 + sprite.userData.phase));
+    });
     // Two soft beats per cycle, followed by a quiet breath.
     const cycle = (elapsed * (0.62 + intensity * 0.45)) % 1;
     const beat = Math.exp(-Math.pow((cycle - 0.15) / 0.055, 2)) * 0.6 + Math.exp(-Math.pow((cycle - 0.30) / 0.07, 2)) * 0.35;
@@ -358,23 +551,23 @@ export function createHeartScene(container, options = {}) {
     rotationY += (targetRotationY + orbit - rotationY) * Math.min(1, delta * 8);
     heart.rotation.set(rotationX, rotationY, Math.sin(elapsed * 0.21) * (reducedMotion ? 0 : 0.012));
     heart.position.y = Math.sin(elapsed * 0.48) * (reducedMotion ? 0 : 0.025);
-    contours.forEach((line, i) => { line.scale.setScalar(pulse + currentBurst * 0.3); line.material.opacity = 0.12 + Math.sin(elapsed * 0.4 + i) * 0.035; });
+    contours.forEach((line, i) => { line.scale.setScalar(pulse + currentBurst * 0.3); line.material.opacity = exteriorOpacity * (0.12 + Math.sin(elapsed * 0.4 + i) * 0.035); });
     renderer.render(scene, camera);
   }
   renderer.setAnimationLoop(render);
   options.onReady?.();
   return {
-    setMessage, setPalette,
+    setMessage, setPalette, setInterior, setFeeling,
     setPaused(value) { paused = Boolean(value); },
     setIntensity(value) { intensity = THREE.MathUtils.clamp(Number(value) || 0, 0, 1); },
     burst,
     capture() { renderer.render(scene, camera); return canvas.toDataURL('image/png'); },
     dispose() {
-      disposed = true; renderer.setAnimationLoop(null); resizeObserver.disconnect();
+      disposed = true; clearTimeout(clickTimer); interiorTransition?.resolve(); renderer.setAnimationLoop(null); resizeObserver.disconnect();
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove);
-      canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', pointerUp); canvas.removeEventListener('dblclick', burst);
+      canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', pointerUp); canvas.removeEventListener('dblclick', doubleClick);
       scene.traverse(object => { object.geometry?.dispose(); if (object.material) { const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } });
-      textUniforms.uMap.value?.dispose(); renderer.dispose(); canvas.remove();
+      textUniforms.uMap.value?.dispose(); glowTexture.dispose(); wordTextures.forEach(texture => texture.dispose()); renderer.dispose(); canvas.remove();
     },
   };
 }
@@ -394,16 +587,49 @@ function createCanvasFallback(container, options) {
   let time = 0, paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches, palette = options.palette || 'rose';
   let message = options.message || 'I love you', intensity = 0.5, frame, disposed = false, yaw = -0.15, pointer;
   let width = 1, height = 1, burstAt = -100;
+  let inside = 0, interiorTransition = null, feeling = 0;
+  let pointerStart = 0, pointerStartY = 0, pointerTravel = 0;
+  const fallbackStars = Array.from({length: 540}, () => ({ x: random()*2-1, y: random()*2-1, z: 0.3+random()*3, a: random(), s: 0.4+random()*1.2 }));
+  function setInterior(value) {
+    interiorTransition?.resolve();
+    return new Promise(resolve => { interiorTransition = {from:inside,to:Number(Boolean(value)),start:performance.now(),duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches?400:(value?2400:1800),resolve}; });
+  }
   function resize() { width = container.clientWidth || 1; height = container.clientHeight || 1; canvas.width = width * Math.min(devicePixelRatio || 1, 2); canvas.height = height * Math.min(devicePixelRatio || 1, 2); }
   const observer = new ResizeObserver(resize); observer.observe(container); resize();
-  canvas.onpointerdown = event => { pointer = event.clientX; canvas.setPointerCapture(event.pointerId); };
-  canvas.onpointermove = event => { if (pointer !== undefined) { yaw += (event.clientX - pointer) * 0.006; pointer = event.clientX; } };
-  canvas.onpointerup = canvas.onpointercancel = () => { pointer = undefined; };
+  canvas.onpointerdown = event => { pointer = event.clientX; pointerStart = pointer; pointerStartY = event.clientY; pointerTravel = 0; canvas.setPointerCapture(event.pointerId); };
+  canvas.onpointermove = event => { if (pointer !== undefined) { pointerTravel=Math.max(pointerTravel,Math.hypot(event.clientX-pointerStart,event.clientY-pointerStartY)); if(inside<0.05) yaw += (event.clientX - pointer) * 0.006; pointer = event.clientX; } };
+  canvas.onpointerup = event => {
+    pointer = undefined;
+    const b=canvas.getBoundingClientRect(),x=(event.clientX-b.left)/b.width*2-1,y=(event.clientY-b.top)/b.height*2-1;
+    if(inside<0.01 && pointerTravel<6 && x*x/0.34+y*y/0.55<1) options.onEnterRequest?.();
+  };
+  canvas.onpointercancel = () => { pointer = undefined; };
   function draw() {
     if (disposed) return;
     if (!paused) time += 1 / 60;
     const ratio = canvas.width / width; ctx.setTransform(ratio,0,0,ratio,0,0); ctx.clearRect(0,0,width,height);
     const colors = PALETTES[palette] || PALETTES.rose;
+    if(interiorTransition) {
+      const t=Math.min(1,(performance.now()-interiorTransition.start)/interiorTransition.duration),e=t*t*(3-2*t);
+      inside=interiorTransition.from+(interiorTransition.to-interiorTransition.from)*e;
+      if(t===1) {const resolve=interiorTransition.resolve;interiorTransition=null;resolve();}
+    }
+    const fade=1-Math.min(1,inside*1.35);
+    if(inside>0.05) {
+      const glow=ctx.createRadialGradient(width*.25,height*.35,0,width*.5,height*.5,width*.7);
+      glow.addColorStop(0,'rgba(170,45,85,'+(inside*.16)+')');glow.addColorStop(1,'rgba(100,20,45,0)');ctx.fillStyle=glow;ctx.fillRect(0,0,width,height);
+      for(const star of fallbackStars) {
+        const z=0.4+((star.z+time*.025)%3),expand=1+inside*.7;
+        const x=width/2+star.x*width/z*expand,y=height/2+star.y*height/z*expand;
+        ctx.fillStyle=star.a>.65?colors[1]:colors[2];ctx.globalAlpha=inside*(.22+star.a*.45);
+        ctx.beginPath();ctx.arc(x,y,star.s,0,Math.PI*2);ctx.fill();
+      }
+      ctx.strokeStyle=colors[2];ctx.lineWidth=.6;ctx.globalAlpha=inside*.15;
+      for(let i=0;i<5;i++) {ctx.beginPath();ctx.ellipse(width*.5,height*.5,width*(.39+i*.025),height*(.34+i*.03),Math.sin(time*.05+i)*.05,0,Math.PI*2);ctx.stroke();}
+      ctx.fillStyle=colors[1];ctx.textAlign='center';ctx.font='italic '+Math.max(14,Math.min(width*.023,24))+'px Georgia';
+      const words=['Arpine','սեր','քեզ հետ','միշտ','I love you','Արփինե'];
+      words.forEach((word,i)=>{ctx.globalAlpha=inside*.4;ctx.fillText(word,width*(i%2?.84:.16),height*(.25+Math.floor(i/2)*.25)+Math.sin(time*.2+i)*7);});
+    }
     const angle = yaw + Math.sin(time * 0.15) * 0.15, c = Math.cos(angle), s = Math.sin(angle);
     const scale = Math.min(width / 4.4, height / 4.4), pulse = 1 + Math.sin(time * 5.4) * 0.012 * intensity;
     const burst = Math.sin(Math.min(1, Math.max(0, (time - burstAt) / 3.6)) * Math.PI) ** 2;
@@ -411,13 +637,13 @@ function createCanvasFallback(container, options) {
     for (const point of points) {
       const x = point.p[0] * c + point.p[2] * s, z = -point.p[0] * s + point.p[2] * c;
       const perspective = 6 / (6 - z), expand = pulse + burst;
-      ctx.globalAlpha = point.a * (0.55 + z * 0.13);
+      ctx.globalAlpha = point.a * (0.55 + z * 0.13) * fade;
       ctx.beginPath(); ctx.arc(width / 2 + x * scale * perspective * expand, height / 2 - point.p[1] * scale * perspective * expand, point.s * perspective, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = colors[1]; ctx.textAlign = 'center'; ctx.font = `${Math.max(7, scale * 0.06)}px Georgia`;
-    for (let i = 0; i < 46; i++) { const p = outlinePoint(i / 46 * Math.PI * 2); ctx.globalAlpha = 0.55; ctx.fillText(message, width / 2 + p[0] * c * scale * (1+burst), height / 2 - p[1] * scale * (1+burst)); }
+    for (let i = 0; i < 46; i++) { const p = outlinePoint(i / 46 * Math.PI * 2 + time*.08,1.12); ctx.globalAlpha = 0.72 * fade; ctx.fillText(message, width / 2 + p[0] * c * scale * (1+burst), height / 2 - p[1] * scale * (1+burst)); }
     ctx.globalAlpha = 1; frame = requestAnimationFrame(draw);
   }
   draw(); options.onReady?.();
-  return { setMessage(value) { message = String(value || 'I love you').slice(0,48); }, setPalette(value) { palette = value; }, setPaused(value) { paused = !!value; }, setIntensity(value) { intensity = Number(value) || 0; }, burst() { burstAt = time; }, capture() { return canvas.toDataURL('image/png'); }, dispose() { disposed = true; cancelAnimationFrame(frame); observer.disconnect(); canvas.remove(); } };
+  return { setInterior, setFeeling(index) { feeling = Number(index)||0; }, setMessage(value) { message = String(value || 'I love you').slice(0,48); }, setPalette(value) { palette = value; }, setPaused(value) { paused = !!value; }, setIntensity(value) { intensity = Number(value) || 0; }, burst() { burstAt = time; }, capture() { return canvas.toDataURL('image/png'); }, dispose() { disposed = true; interiorTransition?.resolve(); cancelAnimationFrame(frame); observer.disconnect(); canvas.remove(); } };
 }

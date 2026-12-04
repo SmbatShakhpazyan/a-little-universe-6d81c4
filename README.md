@@ -20,6 +20,8 @@ This is a publicly accessible gift page. The page requests that search engines d
 
 ## Controls
 
+Tap **Մտիր իմ սիրտը** or the heart itself to travel inside a chamber of light. Six original Armenian love messages for Arpine can be browsed using arrows, dots, keyboard arrows, or a horizontal swipe. Use **Սրտից դուրս** or Escape to leave. A pause/resume control remains available inside, and camera entry/exit also works while animation is paused.
+
 Drag to rotate, double-tap the heart or press **A little magic** to scatter and reform it, choose rose/gold/violet, pause animation or music, and open the note. Reduced motion preferences are respected. A perspective Canvas fallback is provided for devices without WebGL.
 
 The soundtrack is included for the personal gift requested by the user. It is not a license to redistribute the underlying music for other purposes. Three.js license is included in THIRD_PARTY_NOTICES.md.

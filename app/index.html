@@ -16,6 +16,7 @@
     <header class="topbar">
       <div class="signature"><span class="mark" aria-hidden="true">♡</span><span>A LITTLE UNIVERSE<span class="signature-sub">MADE JUST FOR YOU</span></span></div>
       <div class="top-actions">
+        <button class="icon-button inside-motion" id="inside-motion-button" title="Դադարեցնել շարժումը" aria-label="Դադարեցնել շարժումը" aria-pressed="false"><span id="inside-motion-symbol" aria-hidden="true">Ⅱ</span></button>
         <button class="icon-button" id="music-button" title="Play music" aria-label="Play music" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg></button>
         <button class="icon-button" id="fullscreen-button" title="Enter fullscreen" aria-label="Enter fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5"/></svg></button>
       </div>
@@ -27,6 +28,7 @@
       <h1>Arpine<span>,</span></h1>
       <p class="love-line">I love you.</p>
       <p class="personal-note">You are my best.</p>
+      <button class="enter-button" id="enter-heart" lang="hy">Մտիր իմ սիրտը <span aria-hidden="true">♡</span></button>
       <button class="note-button" id="letter-button">A little note for you <span aria-hidden="true">↗</span></button>
     </section>
     <footer class="bottom-bar">
@@ -39,8 +41,28 @@
       <button class="magic-button" id="magic-button"><span aria-hidden="true">✧</span> A little magic</button>
       <button class="motion-button" id="motion-button" aria-pressed="false" aria-label="Pause animation"><span class="motion-symbol" aria-hidden="true">Ⅱ</span> <span id="motion-label">PAUSE</span></button>
     </footer>
-    <div class="scene-hint">DRAG THE HEART TO TURN IT <span>·</span> DOUBLE TAP FOR MAGIC</div>
+    <div class="scene-hint">TOUCH THE HEART TO STEP INSIDE <span>·</span> DRAG TO TURN</div>
     <div class="music-status" aria-live="polite"><span class="equalizer" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="music-status">A moment, just for us</span></div>
+    <section class="inner-world" id="inner-world" lang="hy" aria-labelledby="inner-title" aria-hidden="true" inert>
+      <button class="back-button" id="leave-heart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg> Սրտից դուրս</button>
+      <p class="journey-label" id="journey-label" aria-live="polite">Ամեն զարկը քեզ է տանում…</p>
+      <div class="inner-copy" inert>
+        <p class="eyebrow">ԻՄ ՍՐՏԻ ՄԵՋ՝ ՔԵԶ ՀԱՄԱՐ</p>
+        <h2 id="inner-title" tabindex="-1">Արփինե՛,</h2>
+        <div class="quote-frame" id="quote-frame" aria-live="polite" aria-atomic="true">
+          <p class="feeling-name" id="feeling-name">Քեզ համար</p>
+          <blockquote id="feeling-quote">Քո անունը գրելիս էլ ժպտում եմ։ Այս փոքրիկ սրտի մեջ դրել եմ այն, ինչ երբեմն դժվար է բառերով ասել՝ ես քեզ շատ եմ սիրում։</blockquote>
+          <p class="feeling-footnote" id="feeling-footnote">Արփինեին՝ սիրով</p>
+        </div>
+        <span class="inner-flourish" aria-hidden="true">♡</span>
+      </div>
+      <nav class="feeling-navigation" aria-label="Սրտի խոսքեր" inert>
+        <button class="feeling-arrow" id="previous-feeling" aria-label="Նախորդ խոսքը"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+        <div class="feeling-dots" id="feeling-dots" role="group" aria-label="Ընտրիր սրտի խոսքը"></div>
+        <button class="feeling-arrow" id="next-feeling" aria-label="Հաջորդ խոսքը"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+      </nav>
+      <div class="inner-footer" inert><span id="feeling-number">01 / 06</span><span>ԱՄԲՈՂՋ ՍՐՏՈՎ</span><button id="inside-letter-button">Մի փոքրիկ նամակ <span aria-hidden="true">↗</span></button></div>
+    </section>
   </main>
   <section class="welcome" id="welcome" aria-labelledby="welcome-title">
     <div class="welcome-inner">
@@ -53,11 +75,11 @@
     </div>
     <p class="welcome-bottom">A LITTLE LOVE, IN EVERY DIMENSION.</p>
   </section>
-  <dialog id="letter" class="letter">
+  <dialog id="letter" class="letter" aria-labelledby="letter-title">
     <button class="letter-close" id="close-letter" aria-label="Close letter">×</button>
     <span class="letter-heart" aria-hidden="true">♡</span>
     <p class="eyebrow">ONLY A FEW WORDS. ALL OF MY HEART.</p>
-    <h2>My dear Arpine,</h2>
+    <h2 id="letter-title">My dear Arpine,</h2>
     <p class="letter-message">I love you.<br>You are my best.</p>
     <p class="letter-signoff">With all my love, always.</p>
     <span class="letter-flourish" aria-hidden="true">∞</span>
