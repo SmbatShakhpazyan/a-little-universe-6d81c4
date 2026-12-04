@@ -42,7 +42,7 @@ When each full video ends, the controller loads the next official video and stop
 
 YouTube requires network access. The heart graph and notes remain local assets. No application analytics or accounts are added. A projected graph remains available through the Canvas fallback on devices without WebGL.
 
-YouTube can restrict individual embeds by region or rights settings. A restricted track is skipped so the queue can continue; every track has a separate official YouTube link. The official Perfect lyric video returned an embedding restriction in the test browser.
+YouTube can restrict individual embeds by region or rights settings. A restricted track is skipped so the queue can continue; every track has a separate official YouTube link. The public HTTPS site was verified playing the full 4:23 Perfect lyric video.
 
 ## Hosting and access
 
