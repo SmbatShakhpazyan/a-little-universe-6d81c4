@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createLoveGraph } from './graph.js';
 
 const PALETTES = {
   rose: ['#ed557c', '#ffd3bd', '#ff97b2'],
@@ -74,10 +75,16 @@ export function createHeartScene(container, options = {}) {
   let exteriorDistance = 6.7, outsideDistance = 6.7, outsideHeight = 1;
   let interiorBlend = 0, interiorTarget = false, interiorTransition = null;
   let feelingIndex = 0, feelingResponse = 0;
+  let exteriorZoom = 1, transitionTimer;
+  const exteriorPointers = new Map();
+  let pinchDistance = 0;
   let clickStartX = 0, clickStartY = 0, clickDistance = 0, clickStarted = 0, clickTimer;
   const chamber = new THREE.Group();
   chamber.visible = false;
   scene.add(chamber);
+  const graph = createLoveGraph({canvas, container, layer: options.nodeLayer, notes: options.notes, onNodeSelect: options.onNodeSelect, reducedMotion});
+  options.onGraphReady?.(graph.count);
+
 
 
   const pointCount = (window.innerWidth < 600 ? 15500 : 22500);
@@ -419,17 +426,31 @@ export function createHeartScene(container, options = {}) {
   });
   function setInterior(inside) {
     interiorTarget = Boolean(inside);
+    clearTimeout(transitionTimer);
     if (interiorTransition) interiorTransition.resolve();
-    clearTimeout(clickTimer);
+    graph.setActive(interiorTarget);
+    clearTimeout(clickTimer); exteriorPointers.clear(); pinchDistance=0;
     return new Promise(resolve => {
       if (Math.abs(interiorBlend - Number(interiorTarget)) < 0.001) { resolve(); return; }
-      interiorTransition = { from: interiorBlend, to: Number(interiorTarget), start: performance.now(), duration: reducedMotion ? 420 : (interiorTarget ? 2400 : 1800), resolve };
+      const duration = reducedMotion ? 420 : (interiorTarget ? 2400 : 1800);
+      interiorTransition = { from: interiorBlend, to: Number(interiorTarget), start: performance.now(), duration, resolve };
+      // Finite completion also on browsers that suspend WebGL animation frames.
+      transitionTimer = setTimeout(() => {
+        if (interiorTransition) { interiorBlend=interiorTransition.to;graph.update(performance.now(),interiorBlend,interiorBlend);const done=interiorTransition.resolve;interiorTransition=null;done(); }
+      }, duration+150);
     });
   }
   function setFeeling(index) {
-    feelingIndex = Number(index) || 0;
-    feelingResponse = 1;
+    feelingIndex = Number(index) || 0; feelingResponse = 1;
+    if(interiorTarget && interiorBlend > 0.99) return graph.focusNode(feelingIndex);
+    return Promise.resolve();
   }
+  function zoomBy(factor) {
+    if(interiorTarget) { graph.zoomBy(factor); return; }
+    exteriorZoom=THREE.MathUtils.clamp(exteriorZoom/Math.max(.5,Math.min(2,Number(factor)||1)),.56,2.2);
+    clearTimeout(clickTimer);clickDistance=100;
+  }
+  function exteriorWheel(event) { if(interiorTarget)return;event.preventDefault();zoomBy(Math.exp(-event.deltaY*.0015)); }
 
   function setPalette(name) {
     paletteName = PALETTES[name] ? name : 'rose';
@@ -463,12 +484,21 @@ export function createHeartScene(container, options = {}) {
 
   function pointerDown(event) {
     if (event.button !== undefined && event.button !== 0) return;
+    try { canvas.setPointerCapture?.(event.pointerId); } catch {}
+    if(!interiorTarget) {
+      exteriorPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+      if(exteriorPointers.size>1){const ps=[...exteriorPointers.values()];pinchDistance=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y);clickDistance=100;clearTimeout(clickTimer);return;}
+    }
     dragging = true; previousX = event.clientX; previousY = event.clientY;
     clickStartX = event.clientX; clickStartY = event.clientY; clickDistance = 0; clickStarted = performance.now();
     canvas.setPointerCapture?.(event.pointerId); canvas.style.cursor = 'grabbing';
     lastInteraction = elapsed;
   }
   function pointerMove(event) {
+    if(!interiorTarget && exteriorPointers.has(event.pointerId)) {
+      exteriorPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+      if(exteriorPointers.size>1){const ps=[...exteriorPointers.values()],distance=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y);if(pinchDistance)zoomBy(distance/pinchDistance);pinchDistance=distance;clickDistance=100;return;}
+    }
     if (!dragging) return;
     clickDistance = Math.max(clickDistance, Math.hypot(event.clientX - clickStartX, event.clientY - clickStartY));
     if (interiorBlend < 0.05) targetRotationY += (event.clientX - previousX) * 0.006;
@@ -476,9 +506,10 @@ export function createHeartScene(container, options = {}) {
     previousX = event.clientX; previousY = event.clientY; lastInteraction = elapsed;
   }
   function pointerUp(event) {
+    exteriorPointers.delete(event?.pointerId); if(exteriorPointers.size)clickDistance=100;else pinchDistance=0;
     const wasDragging = dragging;
     dragging = false; canvas.style.cursor = interiorTarget ? 'default' : 'grab';
-    if (!wasDragging || !event || event.type === 'pointercancel' || clickDistance > 6 || performance.now() - clickStarted > 700 || interiorTarget || interiorTransition) return;
+    if (!wasDragging || !event || (event.type === 'pointercancel' || event.type === 'lostpointercapture') || clickDistance > 6 || performance.now() - clickStarted > 700 || interiorTarget || interiorTransition) return;
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / bounds.width * 2 - 1;
     const y = (event.clientY - bounds.top) / bounds.height * 2 - 1;
@@ -492,8 +523,10 @@ export function createHeartScene(container, options = {}) {
   canvas.addEventListener('pointermove', pointerMove);
   canvas.addEventListener('pointerup', pointerUp);
   canvas.addEventListener('pointercancel', pointerUp);
+  canvas.addEventListener('lostpointercapture', pointerUp);
   function doubleClick() { clearTimeout(clickTimer); if (!interiorTarget) burst(); }
   canvas.addEventListener('dblclick', doubleClick);
+  canvas.addEventListener('wheel', exteriorWheel, {passive:false});
   function render(now) {
     if (disposed) return;
     const delta = Math.min((now - lastFrame) / 1000, 0.06);
@@ -503,13 +536,14 @@ export function createHeartScene(container, options = {}) {
       const t = THREE.MathUtils.clamp((now - interiorTransition.start) / interiorTransition.duration, 0, 1);
       const eased = t * t * (3 - 2 * t);
       interiorBlend = THREE.MathUtils.lerp(interiorTransition.from, interiorTransition.to, eased);
-      if (t === 1) { const done = interiorTransition.resolve; interiorTransition = null; done(); }
+      if (t === 1) { clearTimeout(transitionTimer);const done = interiorTransition.resolve; interiorTransition = null; done(); }
     }
     const cameraBlend = reducedMotion ? (interiorBlend > 0.5 ? 1 : 0) : interiorBlend;
     feelingResponse = Math.max(0, feelingResponse - delta * 0.32);
-    camera.position.z = THREE.MathUtils.lerp(exteriorDistance, 0.18, cameraBlend);
-    camera.position.x = interiorBlend * (Math.sin(elapsed * 0.12 + feelingIndex * 0.9) * (reducedMotion ? 0 : 0.055));
-    camera.position.y = interiorBlend * (Math.cos(elapsed * 0.15 + feelingIndex * 0.5) * (reducedMotion ? 0 : 0.035));
+    const graphCamera=graph.getCamera();
+    camera.position.z = THREE.MathUtils.lerp(exteriorDistance*exteriorZoom, graphCamera.z, cameraBlend);
+    camera.position.x = interiorBlend * graphCamera.x;
+    camera.position.y = interiorBlend * graphCamera.y;
     camera.fov = THREE.MathUtils.lerp(36, 64, interiorBlend);
     camera.updateProjectionMatrix();
     const exteriorOpacity = 1 - THREE.MathUtils.smoothstep(interiorBlend, 0.25, 0.88);
@@ -531,7 +565,7 @@ export function createHeartScene(container, options = {}) {
       const home = sprite.userData.home;
       sprite.position.y = home.y + (reducedMotion ? 0 : Math.sin(elapsed * 0.2 + sprite.userData.phase) * 0.08);
       sprite.position.x = home.x * Math.min(1.12, camera.aspect / 1.6) + (reducedMotion ? 0 : Math.cos(elapsed * 0.14 + sprite.userData.phase) * 0.06);
-      sprite.material.opacity = interiorOpacity * (camera.aspect < 0.9 && i < 6 ? 0.15 : 1) * (0.36 + 0.15 * Math.sin(elapsed * 0.17 + sprite.userData.phase));
+      sprite.material.opacity = interiorOpacity * 0.16 * (camera.aspect < 0.9 && i < 6 ? 0.15 : 1) * (0.36 + 0.15 * Math.sin(elapsed * 0.17 + sprite.userData.phase));
     });
     // Two soft beats per cycle, followed by a quiet breath.
     const cycle = (elapsed * (0.62 + intensity * 0.45)) % 1;
@@ -552,20 +586,21 @@ export function createHeartScene(container, options = {}) {
     heart.rotation.set(rotationX, rotationY, Math.sin(elapsed * 0.21) * (reducedMotion ? 0 : 0.012));
     heart.position.y = Math.sin(elapsed * 0.48) * (reducedMotion ? 0 : 0.025);
     contours.forEach((line, i) => { line.scale.setScalar(pulse + currentBurst * 0.3); line.material.opacity = exteriorOpacity * (0.12 + Math.sin(elapsed * 0.4 + i) * 0.035); });
+    graph.update(now, interiorOpacity, interiorBlend);
     renderer.render(scene, camera);
   }
   renderer.setAnimationLoop(render);
   options.onReady?.();
   return {
-    setMessage, setPalette, setInterior, setFeeling,
+    setMessage, setPalette, setInterior, setFeeling, zoomBy, focusNode: graph.focusNode, resetGraph() { if(interiorTarget)return graph.resetGraph();exteriorZoom=1;targetRotationX=-0.035;targetRotationY=-0.16;return Promise.resolve(); },
     setPaused(value) { paused = Boolean(value); },
     setIntensity(value) { intensity = THREE.MathUtils.clamp(Number(value) || 0, 0, 1); },
     burst,
     capture() { renderer.render(scene, camera); return canvas.toDataURL('image/png'); },
     dispose() {
-      disposed = true; clearTimeout(clickTimer); interiorTransition?.resolve(); renderer.setAnimationLoop(null); resizeObserver.disconnect();
+      disposed = true; clearTimeout(clickTimer);clearTimeout(transitionTimer);graph.dispose(); interiorTransition?.resolve(); renderer.setAnimationLoop(null); resizeObserver.disconnect();
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove);
-      canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', pointerUp); canvas.removeEventListener('dblclick', doubleClick);
+      canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', pointerUp);canvas.removeEventListener('lostpointercapture', pointerUp); canvas.removeEventListener('dblclick', doubleClick);canvas.removeEventListener('wheel', exteriorWheel);
       scene.traverse(object => { object.geometry?.dispose(); if (object.material) { const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } });
       textUniforms.uMap.value?.dispose(); glowTexture.dispose(); wordTextures.forEach(texture => texture.dispose()); renderer.dispose(); canvas.remove();
     },
@@ -587,23 +622,30 @@ function createCanvasFallback(container, options) {
   let time = 0, paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches, palette = options.palette || 'rose';
   let message = options.message || 'I love you', intensity = 0.5, frame, disposed = false, yaw = -0.15, pointer;
   let width = 1, height = 1, burstAt = -100;
-  let inside = 0, interiorTransition = null, feeling = 0;
+  let inside = 0, interiorTransition = null, feeling = 0, transitionTimer;
+  let fallbackZoom=1, fallbackPinch=0;
+  const fallbackPointers=new Map();
+  const graph=createLoveGraph({canvas,container,layer:options.nodeLayer,notes:options.notes,onNodeSelect:options.onNodeSelect,reducedMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches});
+  options.onGraphReady?.(graph.count);
+  function zoomBy(factor){if(inside>.5)graph.zoomBy(factor);else{fallbackZoom=Math.max(.5,Math.min(2.3,fallbackZoom*(Number(factor)||1)));pointerTravel=100;}}
+  canvas.addEventListener('wheel',event=>{if(inside>.1)return;event.preventDefault();zoomBy(Math.exp(-event.deltaY*.0015));},{passive:false});
+
   let pointerStart = 0, pointerStartY = 0, pointerTravel = 0;
   const fallbackStars = Array.from({length: 540}, () => ({ x: random()*2-1, y: random()*2-1, z: 0.3+random()*3, a: random(), s: 0.4+random()*1.2 }));
   function setInterior(value) {
-    interiorTransition?.resolve();
-    return new Promise(resolve => { interiorTransition = {from:inside,to:Number(Boolean(value)),start:performance.now(),duration:window.matchMedia('(prefers-reduced-motion: reduce)').matches?400:(value?2400:1800),resolve}; });
+    clearTimeout(transitionTimer);interiorTransition?.resolve();graph.setActive(Boolean(value));
+    return new Promise(resolve => { const duration=window.matchMedia('(prefers-reduced-motion: reduce)').matches?400:(value?2400:1800);interiorTransition = {from:inside,to:Number(Boolean(value)),start:performance.now(),duration,resolve};transitionTimer=setTimeout(()=>{if(interiorTransition){inside=interiorTransition.to;const done=interiorTransition.resolve;interiorTransition=null;done();}},duration+150); });
   }
   function resize() { width = container.clientWidth || 1; height = container.clientHeight || 1; canvas.width = width * Math.min(devicePixelRatio || 1, 2); canvas.height = height * Math.min(devicePixelRatio || 1, 2); }
   const observer = new ResizeObserver(resize); observer.observe(container); resize();
-  canvas.onpointerdown = event => { pointer = event.clientX; pointerStart = pointer; pointerStartY = event.clientY; pointerTravel = 0; canvas.setPointerCapture(event.pointerId); };
-  canvas.onpointermove = event => { if (pointer !== undefined) { pointerTravel=Math.max(pointerTravel,Math.hypot(event.clientX-pointerStart,event.clientY-pointerStartY)); if(inside<0.05) yaw += (event.clientX - pointer) * 0.006; pointer = event.clientX; } };
+  canvas.onpointerdown = event => { try{canvas.setPointerCapture(event.pointerId);}catch{}fallbackPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(fallbackPointers.size>1){const p=[...fallbackPointers.values()];fallbackPinch=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);pointerTravel=100;return;}pointer = event.clientX; pointerStart = pointer; pointerStartY = event.clientY; pointerTravel = 0; canvas.setPointerCapture(event.pointerId); };
+  canvas.onpointermove = event => {if(inside<.05 && fallbackPointers.has(event.pointerId)){fallbackPointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(fallbackPointers.size>1){const p=[...fallbackPointers.values()],d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);if(fallbackPinch)zoomBy(d/fallbackPinch);fallbackPinch=d;pointerTravel=100;return;}} if (pointer !== undefined) { pointerTravel=Math.max(pointerTravel,Math.hypot(event.clientX-pointerStart,event.clientY-pointerStartY)); if(inside<0.05) yaw += (event.clientX - pointer) * 0.006; pointer = event.clientX; } };
   canvas.onpointerup = event => {
-    pointer = undefined;
+    fallbackPointers.delete(event.pointerId);if(fallbackPointers.size)pointerTravel=100;else fallbackPinch=0;pointer = undefined;
     const b=canvas.getBoundingClientRect(),x=(event.clientX-b.left)/b.width*2-1,y=(event.clientY-b.top)/b.height*2-1;
     if(inside<0.01 && pointerTravel<6 && x*x/0.34+y*y/0.55<1) options.onEnterRequest?.();
   };
-  canvas.onpointercancel = () => { pointer = undefined; };
+  canvas.onpointercancel = canvas.onlostpointercapture = event => { fallbackPointers.delete(event.pointerId);pointer = undefined;pointerTravel=100; };
   function draw() {
     if (disposed) return;
     if (!paused) time += 1 / 60;
@@ -631,7 +673,7 @@ function createCanvasFallback(container, options) {
       words.forEach((word,i)=>{ctx.globalAlpha=inside*.4;ctx.fillText(word,width*(i%2?.84:.16),height*(.25+Math.floor(i/2)*.25)+Math.sin(time*.2+i)*7);});
     }
     const angle = yaw + Math.sin(time * 0.15) * 0.15, c = Math.cos(angle), s = Math.sin(angle);
-    const scale = Math.min(width / 4.4, height / 4.4), pulse = 1 + Math.sin(time * 5.4) * 0.012 * intensity;
+    const scale = Math.min(width / 4.4, height / 4.4)*fallbackZoom, pulse = 1 + Math.sin(time * 5.4) * 0.012 * intensity;
     const burst = Math.sin(Math.min(1, Math.max(0, (time - burstAt) / 3.6)) * Math.PI) ** 2;
     ctx.fillStyle = colors[0];
     for (const point of points) {
@@ -642,8 +684,9 @@ function createCanvasFallback(container, options) {
     }
     ctx.fillStyle = colors[1]; ctx.textAlign = 'center'; ctx.font = `${Math.max(7, scale * 0.06)}px Georgia`;
     for (let i = 0; i < 46; i++) { const p = outlinePoint(i / 46 * Math.PI * 2 + time*.08,1.12); ctx.globalAlpha = 0.72 * fade; ctx.fillText(message, width / 2 + p[0] * c * scale * (1+burst), height / 2 - p[1] * scale * (1+burst)); }
+    graph.update(performance.now(),Math.max(0,Math.min(1,(inside-.3)/.7)),inside);
     ctx.globalAlpha = 1; frame = requestAnimationFrame(draw);
   }
   draw(); options.onReady?.();
-  return { setInterior, setFeeling(index) { feeling = Number(index)||0; }, setMessage(value) { message = String(value || 'I love you').slice(0,48); }, setPalette(value) { palette = value; }, setPaused(value) { paused = !!value; }, setIntensity(value) { intensity = Number(value) || 0; }, burst() { burstAt = time; }, capture() { return canvas.toDataURL('image/png'); }, dispose() { disposed = true; interiorTransition?.resolve(); cancelAnimationFrame(frame); observer.disconnect(); canvas.remove(); } };
+  return { setInterior, zoomBy,focusNode:graph.focusNode,resetGraph(){if(inside>.1)return graph.resetGraph();fallbackZoom=1;yaw=-.15;return Promise.resolve();}, setFeeling(index) { feeling = Number(index)||0;return inside>.99?graph.focusNode(feeling):Promise.resolve(); }, setMessage(value) { message = String(value || 'I love you').slice(0,48); }, setPalette(value) { palette = value; }, setPaused(value) { paused = !!value; }, setIntensity(value) { intensity = Number(value) || 0; }, burst() { burstAt = time; }, capture() { return canvas.toDataURL('image/png'); }, dispose() { disposed = true;clearTimeout(transitionTimer);graph.dispose(); interiorTransition?.resolve(); cancelAnimationFrame(frame); observer.disconnect(); canvas.remove(); } };
 }

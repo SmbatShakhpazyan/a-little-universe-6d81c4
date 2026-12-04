@@ -1,194 +1,256 @@
 import { createHeartScene } from './scene.js';
+import { heartNotes } from './notes.js';
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const heart = createHeartScene($('heart-scene'), { message: 'I love you', reducedMotion, onEnterRequest: () => enterHeart() });
 const audio = $('soundtrack');
 audio.volume = 0.65;
-let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let engine;
+let enginePromise;
+let mode = 'outside';
+let opened = false;
+let paused = reducedMotion;
+let selectedIndex = null;
 let toastTimer;
-let heartMode = 'outside';
-let feelingIndex = 0;
-const heartNotes = [
-  { title: 'Քեզ համար', quote: 'Քո անունը գրելիս էլ ժպտում եմ։ Այս փոքրիկ սրտի մեջ դրել եմ այն, ինչ երբեմն դժվար է բառերով ասել՝ ես քեզ շատ եմ սիրում։', footnote: 'Արփինեին՝ սիրով' },
-  { title: 'Քո կողքին', quote: 'Քեզ հետ լռությունն էլ է ջերմ։ Քո կողքին կարող եմ պարզապես լինել ես ու ուրախանալ, որ դու կաս։', footnote: 'Պարզ ու սրտանց' },
-  { title: 'Քո ժպիտը', quote: 'Քո ժպիտը կարող է սովորական օրս դարձնել ամենասիրելին։ Ուզում եմ՝ ժպտալու փոքրիկ առիթներից մեկն էլ սա լինի։', footnote: 'Ժպտա՛ ինձ համար' },
-  { title: 'Մեր փոքրիկ աշխարհը', quote: 'Այս աստղերն ու լույսերը քեզ համար են։ Բայց այս ամբողջ փոքրիկ աշխարհում ինձ համար ամենագեղեցիկը դու ես։', footnote: 'Միայն քեզ համար' },
-  { title: 'Փոքրիկ պահերը', quote: 'Սիրում եմ քեզ հետ կիսել նույնիսկ ամենասովորական բաները՝ մի միտք, մի երգ, մի փոքրիկ ուրախություն։ Քեզ հետ դրանք ուրիշ ջերմություն ունեն։', footnote: 'Մեզ համար' },
-  { title: 'Սիրում եմ քեզ', quote: 'Եթե այս բոլոր լույսերը կարողանային խոսել, նույնը կասեին՝ Արփինե՛, ես քեզ սիրում եմ։ Դու իմ ամենասիրելի մարդն ես։', footnote: 'Ամբողջ սրտով' },
-];
-heartNotes.forEach((note, index) => {
-  const button = document.createElement('button');
-  button.className = 'feeling-dot';
-  button.setAttribute('aria-label', `${index + 1}. ${note.title}`);
-  button.setAttribute('aria-pressed', String(index === 0));
-  button.addEventListener('click', () => showFeeling(index));
-  $('feeling-dots').appendChild(button);
-});
+let visited;
+try { visited = new Set(JSON.parse(localStorage.getItem('arpine-heart-visited-v3') || '[]').filter(i => Number.isInteger(i) && i >= 0 && i < heartNotes.length)); }
+catch { visited = new Set(); }
 
-function showFeeling(index, animate = true) {
-  feelingIndex = (index + heartNotes.length) % heartNotes.length;
-  const note = heartNotes[feelingIndex];
-  $('feeling-name').textContent = note.title;
-  $('feeling-quote').textContent = note.quote;
-  $('feeling-footnote').textContent = note.footnote;
-  $('feeling-number').textContent = `${String(feelingIndex + 1).padStart(2, '0')} / 06`;
-  [...$('feeling-dots').children].forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === feelingIndex)));
-  heart.setFeeling(feelingIndex);
-  if (animate && !reducedMotion) {
-    $('quote-frame').getAnimations().forEach(animation => animation.cancel());
-    $('quote-frame').animate([{opacity: 0, transform: 'translateY(12px)'}, {opacity: 1, transform: 'translateY(0)'}], {duration: 650, easing: 'ease-out'});
-  }
-}
-
-const exteriorPanels = [...document.querySelectorAll('.dedication, .bottom-bar, .scene-hint, .side-note, .signature')];
-const interiorPanels = [...document.querySelectorAll('.inner-copy, .feeling-navigation, .inner-footer')];
-function setExteriorActive(active) {
-  exteriorPanels.forEach(panel => {
-    panel.inert = !active;
-    if (active) panel.removeAttribute('aria-hidden');
-    else panel.setAttribute('aria-hidden', 'true');
-  });
-}
-
-async function enterHeart() {
-  if (heartMode !== 'outside' || !document.body.classList.contains('opened') || $('letter').open) return;
-  heartMode = 'entering';
-  $('enter-heart').disabled = true;
-  $('inner-world').inert = false;
-  $('inner-world').setAttribute('aria-hidden', 'false');
-  $('leave-heart').disabled = true;
-  $('journey-label').textContent = 'Ամեն զարկը քեզ է տանում…';
-  $('journey-label').removeAttribute('aria-hidden');
-  $('journey-label').setAttribute('tabindex', '-1');
-  $('journey-label').focus({preventScroll: true});
-  setExteriorActive(false);
-  document.body.classList.add('inside-heart');
-  showFeeling(feelingIndex, false);
-  try {
-    await heart.setInterior(true);
-    heartMode = 'inside';
-    document.body.classList.add('inside-ready');
-    interiorPanels.forEach(panel => { panel.inert = false; });
-    $('journey-label').setAttribute('aria-hidden', 'true');
-    $('leave-heart').disabled = false;
-    $('inner-title').focus({preventScroll: true});
-  } catch {
-    heartMode = 'inside';
-    await leaveHeart();
-    toast('Please tap the heart to try again.');
-  }
-}
-
-async function leaveHeart() {
-  if (heartMode !== 'inside') return;
-  heartMode = 'leaving';
-  $('leave-heart').disabled = true;
-  document.body.classList.remove('inside-ready');
-  interiorPanels.forEach(panel => { panel.inert = true; });
-  $('journey-label').removeAttribute('aria-hidden');
-  $('journey-label').textContent = 'Ամբողջ սրտով՝ քեզ համար։';
-  await heart.setInterior(false);
-  document.body.classList.remove('inside-heart');
-  $('inner-world').inert = true;
-  $('inner-world').setAttribute('aria-hidden', 'true');
-  setExteriorActive(true);
-  $('enter-heart').disabled = false;
-  heartMode = 'outside';
-  $('enter-heart').focus({preventScroll: true});
-}
-$('enter-heart').addEventListener('click', enterHeart);
-$('leave-heart').addEventListener('click', leaveHeart);
-$('previous-feeling').addEventListener('click', () => showFeeling(feelingIndex - 1));
-$('next-feeling').addEventListener('click', () => showFeeling(feelingIndex + 1));
-document.addEventListener('keydown', event => {
-  if (heartMode !== 'inside' || $('letter').open || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === 'Escape') { event.preventDefault(); leaveHeart(); }
-  if (event.key === 'ArrowLeft') { event.preventDefault(); showFeeling(feelingIndex - 1); }
-  if (event.key === 'ArrowRight') { event.preventDefault(); showFeeling(feelingIndex + 1); }
-});
-let quotePointer;
-$('quote-frame').addEventListener('pointerdown', event => {
-  if (event.button !== undefined && event.button !== 0) return;
-  quotePointer = {x:event.clientX, y:event.clientY};
-  event.currentTarget.setPointerCapture?.(event.pointerId);
-});
-$('quote-frame').addEventListener('pointerup', event => {
-  if (!quotePointer) return;
-  const dx = event.clientX - quotePointer.x, dy = event.clientY - quotePointer.y;
-  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) showFeeling(feelingIndex + (dx < 0 ? 1 : -1));
-  quotePointer = null;
-  if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-});
-$('quote-frame').addEventListener('pointercancel', () => { quotePointer = null; });
 function toast(message) {
   $('toast').textContent = message;
   $('toast').classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4000);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4500);
 }
-function syncAudio() {
+function syncMusic() {
   const playing = !audio.paused && !audio.ended;
   document.body.classList.toggle('playing', playing);
   $('music-button').setAttribute('aria-pressed', String(playing));
-  $('music-button').setAttribute('aria-label', playing ? 'Pause music' : 'Play music');
-  $('music-button').title = playing ? 'Pause music' : 'Play music';
-  $('music-status').textContent = playing ? 'Our little soundtrack · on repeat' : 'A moment, just for us';
+  $('music-button').setAttribute('aria-label', playing ? 'Դադարեցնել երաժշտությունը' : 'Միացնել երաժշտությունը');
+  $('music-status').textContent = playing ? 'Մեր փոքրիկ երգը՝ նորից ու նորից' : 'Մի պահ՝ միայն մեզ համար';
 }
 async function playMusic() {
-  try { await audio.play(); } catch { toast('Tap the music note to start our soundtrack.'); }
-  syncAudio();
+  try { await audio.play(); } catch { toast('Երաժշտության նշանին սեղմիր՝ մեր երգը միացնելու համար։'); }
+  syncMusic();
 }
-$('open-button').addEventListener('click', () => {
-  document.body.classList.add('opened');
-  $('universe').removeAttribute('inert');
-  $('welcome').classList.add('dismissed');
-  $('welcome').setAttribute('inert', '');
-  playMusic();
-  if (!paused) heart.burst();
-  setTimeout(() => { if (document.activeElement === document.body || document.activeElement === $('open-button')) $('enter-heart').focus({ preventScroll: true }); }, 1200);
-});
-$('music-button').addEventListener('click', () => audio.paused ? playMusic() : audio.pause());
-audio.addEventListener('play', syncAudio);
-audio.addEventListener('pause', syncAudio);
-audio.addEventListener('error', () => { syncAudio(); toast('The soundtrack could not load. Please try reopening the page.'); });
 function syncMotion() {
-  $('motion-button').setAttribute('aria-pressed', String(paused));
-  $('motion-button').setAttribute('aria-label', paused ? 'Resume animation' : 'Pause animation');
-  $('motion-label').textContent = paused ? 'RESUME' : 'PAUSE';
-  document.querySelector('.motion-symbol').textContent = paused ? '▷' : 'Ⅱ';
-  $('inside-motion-button').setAttribute('aria-pressed', String(paused));
-  $('inside-motion-button').setAttribute('aria-label', paused ? 'Շարունակել շարժումը' : 'Դադարեցնել շարժումը');
-  $('inside-motion-button').title = paused ? 'Շարունակել շարժումը' : 'Դադարեցնել շարժումը';
-  $('inside-motion-symbol').textContent = paused ? '▷' : 'Ⅱ';
+  const label = paused ? 'Շարունակել շարժումը' : 'Դադարեցնել շարժումը';
+  for (const id of ['motion-button', 'inside-motion-button']) {
+    $(id).setAttribute('aria-pressed', String(paused));
+    $(id).setAttribute('aria-label', label);
+    $(id).title = label;
+  }
+  $('motion-symbol').textContent = $('inside-motion-symbol').textContent = paused ? '▷' : 'Ⅱ';
 }
-function toggleMotion() { paused = !paused; heart.setPaused(paused); syncMotion(); }
+function syncSelection(index) {
+  selectedIndex = Number.isInteger(index) && heartNotes[index] ? index : null;
+  document.body.classList.toggle('node-focused', selectedIndex !== null);
+  if (selectedIndex !== null) {
+    visited.add(selectedIndex);
+    try { localStorage.setItem('arpine-heart-visited-v3', JSON.stringify([...visited])); } catch {}
+  }
+  $('selected-number').textContent = selectedIndex === null ? '50 ԿԱՊՎԱԾ ԽՈՍՔ' : `${String(selectedIndex + 1).padStart(2, '0')} / ${heartNotes.length}`;
+  $('selected-title').textContent = selectedIndex === null ? 'Ընտրիր լուսավոր հանգույցը' : heartNotes[selectedIndex].title;
+  $('visited-count').textContent = `Բացվել է՝ ${visited.size} / ${heartNotes.length}`;
+  $('graph-help').textContent = selectedIndex === null ? 'Քաշիր՝ շարժվելու · երկու մատով՝ մոտեցնելու · սեղմիր հանգույցը՝ կարդալու' : 'Սեղմիր ◉՝ ամբողջ ցանցը տեսնելու համար · սլաքներով գտիր հաջորդ խոսքը';
+  [...$('note-index-list').children].forEach((button, i) => button.classList.toggle('visited', visited.has(i)));
+  [...$('graph-nodes').querySelectorAll('.graph-node')].forEach((button, i) => button.classList.toggle('visited', visited.has(i)));
+}
+function syncMode() {
+  const inside = mode !== 'outside';
+  const ready = mode === 'inside';
+  document.body.classList.toggle('inside-heart', inside);
+  document.body.classList.toggle('inside-ready', ready);
+  document.body.classList.toggle('travelling', inside && !ready);
+  $('inner-world').inert = !inside;
+  $('inner-world').setAttribute('aria-hidden', String(!inside));
+  $('graph-nodes').inert = !ready;
+  $('graph-toolbar').inert = !ready;
+  $('journey-label').setAttribute('aria-hidden', String(ready));
+  $('enter-heart').disabled = mode !== 'outside';
+  for (const panel of document.querySelectorAll('.exterior-panel, .signature')) {
+    panel.inert = inside;
+    if (inside) panel.setAttribute('aria-hidden', 'true'); else panel.removeAttribute('aria-hidden');
+  }
+}
+function settleMotion(promise, limit = 4200) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, limit);
+    Promise.resolve(promise).then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+  });
+}
+function initializeHeart() {
+  if (enginePromise) return enginePromise;
+  enginePromise = Promise.resolve().then(() => {
+    try {
+      engine = createHeartScene($('heart-scene'), {
+        message: 'I love you', reducedMotion, notes: heartNotes, nodeLayer: $('graph-nodes'),
+        onEnterRequest: () => enterHeart(), onNodeSelect: syncSelection,
+      });
+    } catch (error) {
+      console.error('Heart scene could not initialize.', error);
+      engine = createEmergencyGraph();
+    }
+    engine.setPaused(paused);
+    syncSelection(selectedIndex);
+    return engine;
+  });
+  return enginePromise;
+}
+function openSurprise() {
+  if (opened) return;
+  opened = true;
+  document.body.classList.add('opened');
+  $('universe').inert = false;
+  $('welcome').classList.add('dismissed');
+  $('welcome').inert = true;
+  playMusic();
+  initializeHeart();
+  $('enter-heart').focus({preventScroll: true});
+}
+async function enterHeart() {
+  if (!opened) openSurprise();
+  if (mode !== 'outside') return;
+  mode = 'entering';
+  $('journey-label').textContent = 'Ամեն զարկը քեզ է տանում…';
+  syncMode();
+  try {
+    const heart = await initializeHeart();
+    if (mode !== 'entering') return;
+    await settleMotion(heart.setInterior(true));
+    if (mode !== 'entering') return;
+    mode = 'inside';
+    syncMode();
+    $('inner-title').focus({preventScroll: true});
+  } catch (error) {
+    console.error('Could not enter the heart.', error);
+    mode = 'outside';
+    syncMode();
+    $('enter-heart').focus({preventScroll: true});
+    toast('Կրկին սեղմիր «Բացիր իմ սիրտը»։');
+  }
+}
+async function leaveHeart() {
+  if (mode === 'outside' || mode === 'leaving') return;
+  mode = 'leaving';
+  $('journey-label').textContent = 'Ամբողջ սրտով՝ քեզ համար։';
+  syncMode();
+  try {
+    const heart = await initializeHeart();
+    await settleMotion(heart.setInterior(false));
+  } catch (error) { console.error('Heart return animation interrupted.', error); }
+  finally {
+    mode = 'outside';
+    syncSelection(null);
+    syncMode();
+    $('enter-heart').focus({preventScroll: true});
+  }
+}
+async function focusNote(index) {
+  if (mode !== 'inside') return;
+  const normalized = (index + heartNotes.length) % heartNotes.length;
+  const heart = await initializeHeart();
+  syncSelection(normalized);
+  try { await settleMotion(heart.focusNode(normalized), 2500); }
+  catch { toast('Ընտրիր լուսավոր հանգույցը կամ մեկ այլ խոսք։'); }
+}
+async function overview() {
+  const heart = await initializeHeart();
+  syncSelection(null);
+  if (mode === 'inside') await settleMotion(heart.resetGraph(), 2200);
+  else if (mode === 'outside') heart.resetGraph?.();
+}
+async function zoom(factor) {
+  if (mode === 'entering' || mode === 'leaving') return;
+  (await initializeHeart()).zoomBy(factor);
+}
+function toggleMotion() { paused = !paused; engine?.setPaused(paused); syncMotion(); }
+
+// Bind the interface before creating WebGL, so a graphics issue cannot disable entry.
+$('open-button').addEventListener('click', openSurprise);
+$('enter-heart').addEventListener('click', enterHeart);
+$('leave-heart').addEventListener('click', leaveHeart);
+$('graph-overview').addEventListener('click', overview);
+$('zoom-in').addEventListener('click', () => zoom(1.25));
+$('zoom-out').addEventListener('click', () => zoom(0.8));
+$('graph-previous').addEventListener('click', () => focusNote(selectedIndex === null ? 0 : selectedIndex - 1));
+$('graph-next').addEventListener('click', () => focusNote(selectedIndex === null ? 0 : selectedIndex + 1));
 $('motion-button').addEventListener('click', toggleMotion);
 $('inside-motion-button').addEventListener('click', toggleMotion);
-syncMotion();
-$('magic-button').addEventListener('click', () => {
-  if (paused) { paused = false; heart.setPaused(false); syncMotion(); }
-  heart.burst();
+$('music-button').addEventListener('click', () => audio.paused ? playMusic() : audio.pause());
+audio.addEventListener('play', syncMusic);
+audio.addEventListener('pause', syncMusic);
+audio.addEventListener('error', () => toast('Երգը չի բեռնվել․ փորձիր կրկին բացել էջը։'));
+$('magic-button').addEventListener('click', async () => {
+  if (paused) { paused = false; syncMotion(); }
+  const heart = await initializeHeart(); heart.setPaused(paused); heart.burst();
 });
-document.querySelectorAll('[data-palette]').forEach(button => button.addEventListener('click', () => {
-  heart.setPalette(button.dataset.palette);
-  document.querySelectorAll('[data-palette]').forEach(swatch => { const active = swatch === button; swatch.classList.toggle('active', active); swatch.setAttribute('aria-pressed', String(active)); });
-  $('palette-name').textContent = {rose:'ROSÉ',gold:'GOLDEN',violet:'LILAC'}[button.dataset.palette];
-  document.documentElement.style.setProperty('--accent', {rose:'#e8a1b8',gold:'#e9be82',violet:'#c4a2ed'}[button.dataset.palette]);
-}));
-const letter = $('letter');
-$('letter-button').addEventListener('click', () => letter.showModal());
-$('inside-letter-button').addEventListener('click', () => letter.showModal());
-$('close-letter').addEventListener('click', () => letter.close());
-letter.addEventListener('click', event => { const r = letter.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) letter.close(); });
+for (const button of document.querySelectorAll('[data-palette]')) button.addEventListener('click', async () => {
+  (await initializeHeart()).setPalette(button.dataset.palette);
+  for (const swatch of document.querySelectorAll('[data-palette]')) { const active = swatch === button; swatch.classList.toggle('active', active); swatch.setAttribute('aria-pressed', String(active)); }
+});
+const indexDialog = $('note-index-dialog');
+heartNotes.forEach((note, i) => {
+  const button = document.createElement('button');
+  button.className = 'index-note';
+  const number = document.createElement('span'); number.textContent = String(i + 1).padStart(2, '0');
+  const title = document.createElement('strong'); title.textContent = note.title;
+  const mark = document.createElement('span'); mark.className = 'index-note-mark'; mark.textContent = '↗'; mark.setAttribute('aria-hidden', 'true');
+  button.append(number, title, mark);
+  button.addEventListener('click', () => { indexDialog.close(); focusNote(i); });
+  $('note-index-list').appendChild(button);
+});
+$('open-note-index').addEventListener('click', () => { indexDialog.showModal(); $('note-search').focus(); });
+$('close-note-index').addEventListener('click', () => indexDialog.close());
+indexDialog.addEventListener('click', event => { const r=indexDialog.getBoundingClientRect(); if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom) indexDialog.close(); });
+$('note-search').addEventListener('input', event => {
+  const query = event.target.value.trim().toLocaleLowerCase('hy');
+  let found = 0;
+  [...$('note-index-list').children].forEach((button, i) => {
+    const note = heartNotes[i];
+    const visible = `${i+1} ${note.title} ${note.quote}`.toLocaleLowerCase('hy').includes(query);
+    button.hidden = !visible;
+    if (visible) found++;
+  });
+  $('no-note-results').hidden = found > 0;
+});
+document.addEventListener('keydown', event => {
+  if (mode !== 'inside' || indexDialog.open || event.altKey || event.ctrlKey || event.metaKey || event.target.matches('input,textarea')) return;
+  if (event.key === 'Escape') { event.preventDefault(); selectedIndex === null ? leaveHeart() : overview(); }
+  if (event.key === 'ArrowLeft') { event.preventDefault(); focusNote(selectedIndex === null ? 0 : selectedIndex - 1); }
+  if (event.key === 'ArrowRight') { event.preventDefault(); focusNote(selectedIndex === null ? 0 : selectedIndex + 1); }
+  if (event.key === '+' || event.key === '=') { event.preventDefault(); zoom(1.25); }
+  if (event.key === '-') { event.preventDefault(); zoom(0.8); }
+  if (event.key === '0') { event.preventDefault(); overview(); }
+});
 $('fullscreen-button').addEventListener('click', async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
-    else toast('For a full view, open this page in your browser.');
-  } catch { toast('For a full view, open this page in your browser.'); }
-});
-document.addEventListener('fullscreenchange', () => {
-  $('fullscreen-button').setAttribute('aria-label', document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
+    else toast('Ամբողջական տեսքի համար բացիր էջը բրաուզերում։');
+  } catch { toast('Ամբողջական տեսքի համար բացիր էջը բրաուզերում։'); }
 });
 window.addEventListener('pagehide', () => audio.pause());
+syncMotion(); syncMode(); syncSelection(null);
+initializeHeart();
+
+// If a device cannot initialize either graphics renderer, every note remains reachable.
+function createEmergencyGraph() {
+  $('heart-scene').replaceChildren();
+  const simple = document.createElement('div'); simple.className = 'fallback-heart'; simple.textContent = '♡'; $('heart-scene').appendChild(simple);
+  const layer = $('graph-nodes'); layer.replaceChildren(); layer.classList.add('emergency-graph');
+  const buttons = heartNotes.map((note, index) => {
+    const button = document.createElement('button'); button.className = 'graph-node';
+    const number = document.createElement('span'); number.className = 'node-number'; number.textContent = String(index+1).padStart(2,'0');
+    const title = document.createElement('strong'); title.className = 'node-title'; title.textContent = note.title;
+    const quote = document.createElement('span'); quote.className = 'node-quote'; quote.textContent = note.quote;
+    const footnote = document.createElement('span'); footnote.className = 'node-footnote'; footnote.textContent = note.footnote;
+    button.append(number,title,quote,footnote);
+    button.addEventListener('click', () => focusNode(index)); layer.appendChild(button); return button;
+  });
+  function focusNode(index) { buttons.forEach((button,i)=>button.classList.toggle('selected',i===index)); buttons[index].scrollIntoView({block:'center',behavior:reducedMotion?'instant':'smooth'}); syncSelection(index); return Promise.resolve(); }
+  return {setPaused(){},setPalette(){},burst(){},setFeeling:focusNode,focusNode,
+    setInterior(inside){layer.hidden=!inside;return Promise.resolve();},
+    resetGraph(){buttons.forEach(button=>button.classList.remove('selected'));syncSelection(null);return Promise.resolve();},
+    zoomBy(factor){const current=Number(layer.dataset.zoom||1); const next=Math.max(.7,Math.min(1.6,current*factor));layer.dataset.zoom=String(next);layer.style.setProperty('--fallback-zoom',next);},dispose(){}};
+}
